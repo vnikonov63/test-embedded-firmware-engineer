@@ -1,5 +1,7 @@
 **What?** Technical exercise for Embedded Firmware Engineer Intern Position @ Apple in Auckland, New Zealand
+
 **by:** Vasilii Nikonov
+
 **on:** April 10 2026
 
 ## Coding exercise
@@ -176,7 +178,7 @@ And run it with
 ./main <your desired number of cards>
 ```
 
-It is always important to check the memory leaks to prevent the Resource Depletion, and turn warnings into errors, to check the code quality. We can do that by compiling with strict flags enabling debug information:
+It is always important to check the memory leaks to prevent resource depletion, and turn warnings into errors, to check the code quality. We can do that by compiling with strict flags enabling debug information:
 ```bash
 clang -std=c11 -Wall -Wextra -Werror -pedantic -g main.c -o main
 ```
@@ -192,3 +194,101 @@ Process 10000: 188 nodes malloced for 17 KB
 Process 10000: 0 leaks for 0 total leaked bytes.
 ```
 ## Code review
+
+Given the following code: 
+
+```c
+char *GetErrorString(int x)
+{
+    char errorString[20];
+    switch(x) {
+        case 0: 
+            errorString = "Success -- No error.";
+            break;
+        case 2:
+            errorString = "Overflow!";
+            break;
+    }
+    errorString[19] = 0;
+    return errorString;
+}
+
+void main(void) 
+{
+    int err = DoSomething();
+    if (err) 
+    {
+        printf("%s\n", GetErrorString(err));
+    }
+}
+```
+
+There are some **strengths**:
+1. Author explicitly wrote, that the main function takes no arguments with `main(void)`, which is adding clarity for the compiler.
+2. Author uses `printf` function correctly, using `%s` format specifier, showing good grasp of the fundamentals.
+3. Author consistently uses Allman / BSD Style with the parenthesis in both of the provided functions. They open and close at the new line.
+4. Author consistently uses the same `CamelCase` naming convention for their custom functions.
+
+There are some **errors**:
+1. The `main` function should return `int` and not `void`. The return value from `main` is used as an exit status, with `0` indicating that the program finished correctly and non-zero values indicate that the program finished with an abnormality.
+
+2. Author cannot assign a hard-coded string literal to an array in C. `char errorString[20]` declares a contiguous block of stack memory, not a pointer variable. Array are not assignable after declaration. So expressions `errorString = /* some value here */` are not valid. Instead Author should import the `<string.h>` header file and use `strcpy` function, for example:
+```c
+    char errorString[21];
+    strcpy(errorString, "Success -- No error.");
+```
+
+Note that I am increasing the size of the buffer to prevent overflow. The string "Success -- No error." has 20 visible characters + 1 null termination.
+
+Alternatively, because string literals are stored in the `data` segment of the code (distinct from `heap` or `stack`), which is persistent throughout the lifetime of the program. Also, string literals are constants, so this should be reflected in the return type of the function. Author can write something of the form:
+```
+const char *GetErrorString(int x) {
+    char *errorString;
+    switch(x) {
+        case 0:
+            errorString = "Success -- No error.";
+            break;
+        case 2:
+            errorString = "Overflow!";
+            break;
+    }
+    /* continuation of the code, which is irrelevant to the matter currently considered */
+
+    return errorString;
+}
+```
+
+3. When Author writes `char errorString[20];` in the function `GetErrorString` 
+and later tries to return it, there is undefined behaviour. `char errorString[20];` allocates memory on the stack, and once the function is finished that memory becomes invalid. It is better to use a pointer to a string literal, something considered in the next point.
+
+4. There is no default branch in the switch statement, so for values other than `0` and `2`, `errorString` would be uninitialized, but the function `GetErrorString` still attempts to return it. Also, `break` stops the `switch` statement, but we can also exit the entire function by using the `return` statement.
+
+5. The line `errorString[19] = 0;` wants to achieve null termination, but it relies on a magic number 19, which may cause errors in the future. Also, an overflow can happen before this line is reached in case the string, that is copied is larger than the capacity of the array, so it gives a wrong sense of security.
+
+6. There is a logical inconsistency in the main function. Assume `DoSomething()` returns `0`. This would mean the `if` branch would not be executed, as `0` means false in `C` language. So case `0` in the `GetErrorString` function would be unreachable. If the user wants to print the "Success -- No error." statement I would recommend to get rid of the `if` statement in the `main` function. Alternatively if the intention of the `GetErrorString` function is only to return the error statements I would drop `case 0` from the switch statement, keep the `if` check in main and add a second `printf` statement with the Success message.
+
+There is an **issue**:
+1. User uses `printf`, but does not import the `<stdio.h>` header file. This would cause an error. But it is quite usual, when sharing the code to forget to paste the include statements, so the author should be more careful. 
+
+Overall Author made a good attempt, but I would recommend rewriting the code as : 
+```c
+#include <stdio.h>
+const char *GetErrorString(int x)
+{
+    switch(x) {
+        case 0: 
+            return "Success -- No error.";
+        case 2:
+            return "Overflow!";
+        default:
+            return "Unknown error.";
+    }
+}
+
+int main(void)
+{
+    int err = DoSomething();
+    printf("%s\n", GetErrorString(err));
+    return 0;
+}
+```
